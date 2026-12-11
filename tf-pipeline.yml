@@ -1,0 +1,51 @@
+stages: [validate, plan, apply]
+
+variables:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+workflow:
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+
+default:
+  image:
+    name: hashicorp/terraform:1.17.3
+    entrypoint: [""]
+
+validate:
+  stage: validate
+  script:
+    - terraform fmt -check -recursive
+    - terraform init -backend=false -input=false
+    - terraform validate
+
+plan:
+  stage: plan
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+      allow_failure: false
+  script:
+    - terraform init -input=false
+    - terraform plan -input=false -lock-timeout=5m -out=plan.out
+  artifacts:
+    access: maintainer
+    paths: [plan.out]
+    expire_in: 1 hour
+
+apply:
+  stage: apply
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"'
+      when: manual
+      allow_failure: false
+  needs:
+    - job: plan
+      artifacts: true
+  resource_group: terraform-deployment
+  environment: production
+  script:
+    - terraform init -input=false
+    - terraform apply -input=false -lock-timeout=5m plan.out
